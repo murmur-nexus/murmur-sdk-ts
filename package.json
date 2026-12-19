@@ -1,0 +1,54 @@
+{
+  "name": "@murmur-nexus/murmur-sdk-ts",
+  "version": "0.1.0",
+  "description": "Launch and interact with Murmur capsules from TypeScript",
+  "keywords": [
+    "murmur",
+    "a2a",
+    "agents",
+    "capsule",
+    "sdk"
+  ],
+  "homepage": "https://github.com/murmur-nexus/murmur-sdk-ts#readme",
+  "bugs": "https://github.com/murmur-nexus/murmur-sdk-ts/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/murmur-nexus/murmur-sdk-ts.git"
+  },
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "!dist/**/*.testsupport.*"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./a2a/stream": {
+      "types": "./dist/a2a/stream.d.ts",
+      "import": "./dist/a2a/stream.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "test": "node --test dist/*.test.js dist/**/*.test.js",
+    "prepublishOnly": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.41",
+    "typescript": "^5.4.0"
+  }
+}
