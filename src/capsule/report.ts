@@ -110,8 +110,10 @@ export interface ResolveInstalledReportStoreOptions extends ResolveReportStoreOp
   /**
    * The directory mur resolves the capsule from before the global store: its
    * `<projectDir>/.murmur/artifacts`. Passed to mur as `--workdir`, which is how `mur run --capsule`
-   * takes its project directory. For a formation member, the roster's directory. Without it, mur
-   * uses this process's cwd.
+   * takes its project directory. For a formation member, the roster's directory. That stays the
+   * roster's directory for an entry member launched with `FormationLaunchOptions.workdir`: mur
+   * resolves the capsule from the project, and the work folder holds no `.murmur/artifacts`.
+   * Without it, mur uses this process's cwd.
    */
   projectDir?: string;
 }

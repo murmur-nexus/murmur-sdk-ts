@@ -15,9 +15,19 @@ import {
   type LaunchedFormation,
 } from "./formation.js";
 import { MurBinaryNotFoundError, MurCommandNotServedError, resetMurCommandsCache } from "./murBinary.js";
-import { fullCommandsMap, servedWithout, versionReportJson } from "./murStub.testsupport.js";
+import { MurCapabilityError, resetFlagCapabilityCache } from "./capabilities.js";
+import {
+  RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT,
+  RUN_HELP_ROSTER_TAKES_WORKDIR_AND_CONTEXT,
+  fullCommandsMap,
+  servedWithout,
+  versionReportJson,
+} from "./murStub.testsupport.js";
 
-beforeEach(resetMurCommandsCache);
+beforeEach(() => {
+  resetMurCommandsCache();
+  resetFlagCapabilityCache();
+});
 
 const UNRECOGNIZED = "error: unrecognized subcommand\n\nUsage: mur <COMMAND>\n";
 
@@ -34,6 +44,8 @@ interface RosterMurOptions {
   lateStderrLines?: string[];
   /** Exit with this status after writing; omitted = stay up until signalled. */
   exit?: number;
+  /** Printed with exit 0 by `run --help`; omitted, `run --help` falls through to the unrecognized-subcommand answer, exit 2. */
+  runHelp?: string;
   /** Answer to `stop <id>`; default exit 0, a one-line report. */
   stop?: { exit: number; stdout?: string; stderr?: string };
 }
@@ -76,6 +88,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 if (args[0] === "version" && args[1] === "--json") {
   process.stdout.write(${JSON.stringify(versionReport)});
+} else if (args[0] === "run" && args[1] === "--help" && opts.runHelp !== undefined) {
+  process.stdout.write(opts.runHelp);
 } else if (args[0] === "run" && args.some((a) => a.startsWith("--roster"))) {
   fs.appendFileSync(${JSON.stringify(pidsFile)}, process.pid + "\\n");
   process.on("SIGTERM", () => {
@@ -252,35 +266,57 @@ test("buildRosterRunArgs passes a deadline of 0 to mur, which judges it", () => 
   assert.deepEqual(buildRosterRunArgs("./demo", { deadline: 0 }), ["run", "--roster=./demo", "--json", "--deadline=0"]);
 });
 
-test("buildRosterRunArgs never emits --workdir, --context, --resume, --manifest or --registry, even for an untyped caller that passes them", () => {
+test("buildRosterRunArgs never emits --resume, --manifest or --registry, even for an untyped caller that passes them", () => {
   const untyped = {
-    workdir: "/w",
-    context: "ctx",
     resume: "ses_1234",
     manifest: "/m/capsule.yaml",
     registry: "/r",
+    unconfined: true,
     murBinary: "/opt/stub/mur-binary-path",
     detached: true,
   } as unknown as FormationLaunchOptions;
   const args = buildRosterRunArgs("./demo", untyped);
   assert.deepEqual(args, ["run", "--roster=./demo", "--json"]);
-  for (const flag of ["--workdir", "--context", "--resume", "--manifest", "--registry"]) {
+  for (const flag of ["--resume", "--manifest", "--registry", "--unconfined"]) {
     assert.ok(!args.some((a) => a.startsWith(flag)), flag);
   }
   assert.ok(!args.some((a) => a.includes("/opt/stub/mur-binary-path")));
   assert.ok(!args.some((a) => a.includes("detached") || a === "true"));
 });
 
-test("FormationLaunchOptions has no workdir, context, resume or manifest field", () => {
-  // @ts-expect-error mur run --roster refuses --workdir
-  const workdir: FormationLaunchOptions = { workdir: "/w" };
-  // @ts-expect-error mur run --roster refuses --context
-  const context: FormationLaunchOptions = { context: "ctx" };
+test("FormationLaunchOptions takes workdir and context, and has no resume or manifest field", () => {
+  const ok: FormationLaunchOptions = { workdir: "/w", context: "ctx" };
   // @ts-expect-error mur run --roster refuses --resume
   const resume: FormationLaunchOptions = { resume: "ses_1234" };
   // @ts-expect-error mur run --roster refuses --manifest
   const manifest: FormationLaunchOptions = { manifest: "/m/capsule.yaml" };
-  assert.equal([workdir, context, resume, manifest].length, 4);
+  assert.equal([ok, resume, manifest].length, 3);
+});
+
+test("buildRosterRunArgs puts --workdir= and --context= after --json and before --task=, --deadline= and --containment=", () => {
+  assert.deepEqual(
+    buildRosterRunArgs("./demo", { containment: "scoped", deadline: 60, task: "t", context: "ctx-1", workdir: "/w" }),
+    [
+      "run",
+      "--roster=./demo",
+      "--json",
+      "--workdir=/w",
+      "--context=ctx-1",
+      "--task=t",
+      "--deadline=60",
+      "--containment=scoped",
+    ],
+  );
+});
+
+test("buildRosterRunArgs passes a workdir or context that starts with a dash as one = argument", () => {
+  const args = buildRosterRunArgs("./demo", { workdir: "-w", context: "-c" });
+  assert.deepEqual(args, ["run", "--roster=./demo", "--json", "--workdir=-w", "--context=-c"]);
+  assert.equal(args.length, 5);
+});
+
+test("buildRosterRunArgs emits no --workdir or --context for an empty string, as a single capsule launch does", () => {
+  assert.deepEqual(buildRosterRunArgs("./demo", { workdir: "", context: "" }), ["run", "--roster=./demo", "--json"]);
 });
 
 test("firstErrorCode reads only an unprefixed error line", () => {
@@ -602,6 +638,180 @@ test("launchFormation never passes murBinary to mur run", async () => {
     const runs = stub.calls().filter((argv) => argv[0] === "run");
     assert.deepEqual(runs, [["run", "--roster=/nonexistent/demo", "--json", "--deadline=30", "--containment=sealed"]]);
     assert.ok(!runs[0].some((a) => a.includes(stub.bin) || a.includes("murBinary")));
+  } finally {
+    remove(stub);
+  }
+});
+
+// --- launchFormation: the entry member's work folder and conversation ----------------------
+
+const WORK_FOLDER = "/tmp/work-591739c8";
+const WORK_RECORDS = "/home/me/.murmur/records/tmp/work-591739c8/ses_01a10650300000000000000000000001";
+
+/** A stub whose `run --help` says `--roster` takes `--workdir` and `--context`, launching a one-member formation in WORK_FOLDER. */
+function workFolderMur(): RosterMur {
+  return rosterMur({
+    runHelp: RUN_HELP_ROSTER_TAKES_WORKDIR_AND_CONTEXT,
+    stdoutLines: [formationLine({ peers: [] }), entryReady({ workdir: WORK_FOLDER, records_dir: WORK_RECORDS })],
+  });
+}
+
+/** Asserts that launching against `stub` with `options` rejects MurCapabilityError for `capability`, having run only `version --json` and `run --help`. */
+async function assertRosterCapabilityRefused(
+  stub: RosterMur,
+  options: FormationLaunchOptions,
+  capability: "roster-workdir" | "roster-context",
+): Promise<void> {
+  await assert.rejects(launchFormation("/nonexistent/demo", { ...options, murBinary: stub.bin }), (err: unknown) => {
+    assert.ok(err instanceof MurCapabilityError, `expected MurCapabilityError, got ${String(err)}`);
+    assert.equal(err.capability, capability);
+    assert.ok(err.message.includes(stub.bin), err.message);
+    assert.ok(err.message.includes("passed by the caller"), err.message);
+    assert.ok(err.message.includes(`MURMUR_ASSERT_CAPABILITIES=${capability}`), err.message);
+    return true;
+  });
+  assert.deepEqual(stub.calls(), [
+    ["version", "--json"],
+    ["run", "--help"],
+  ]);
+}
+
+test("launchFormation passes workdir and context to mur run --roster and reads the entry member's folder and records from its readiness line", async () => {
+  const stub = workFolderMur();
+  try {
+    const f = await launchAndKill(stub, { workdir: WORK_FOLDER, context: "ctx-1", task: "first" });
+    assert.deepEqual(stub.calls(), [
+      ["version", "--json"],
+      ["run", "--help"],
+      ["run", "--roster=/nonexistent/demo", "--json", `--workdir=${WORK_FOLDER}`, "--context=ctx-1", "--task=first"],
+    ]);
+    assert.deepEqual(f.peers, []);
+    assert.equal(f.entry.workdir, WORK_FOLDER);
+    assert.equal(f.entry.recordsDir, WORK_RECORDS);
+  } finally {
+    remove(stub);
+  }
+});
+
+test("launchFormation launched again with the same workdir and context passes them again, which is how the entry member's conversation continues", async () => {
+  const stub = workFolderMur();
+  try {
+    await launchAndKill(stub, { workdir: WORK_FOLDER, context: "ctx-1", task: "first" });
+    await launchAndKill(stub, { workdir: WORK_FOLDER, context: "ctx-1", task: "second" });
+    const runs = stub.calls().filter((argv) => argv[0] === "run" && argv[1] !== "--help");
+    assert.equal(runs.length, 2);
+    const [first, second] = runs;
+    assert.deepEqual(first.slice(0, -1), second.slice(0, -1));
+    assert.equal(first.at(-1), "--task=first");
+    assert.equal(second.at(-1), "--task=second");
+    for (const argv of runs) {
+      assert.ok(argv.includes(`--workdir=${WORK_FOLDER}`), JSON.stringify(argv));
+      assert.ok(argv.includes("--context=ctx-1"), JSON.stringify(argv));
+    }
+    const helps = stub.calls().filter((argv) => argv[0] === "run" && argv[1] === "--help");
+    assert.equal(helps.length, 1);
+  } finally {
+    remove(stub);
+  }
+});
+
+test("launchFormation refuses workdir with MurCapabilityError roster-workdir before running mur run --roster", async () => {
+  const stub = rosterMur({
+    runHelp: RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT,
+    stdoutLines: [FORMATION_LINE, ENTRY_READY],
+  });
+  try {
+    await assertRosterCapabilityRefused(stub, { workdir: "/w" }, "roster-workdir");
+  } finally {
+    remove(stub);
+  }
+});
+
+test("launchFormation refuses context with MurCapabilityError roster-context before running mur run --roster", async () => {
+  const stub = rosterMur({
+    runHelp: RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT,
+    stdoutLines: [FORMATION_LINE, ENTRY_READY],
+  });
+  try {
+    await assertRosterCapabilityRefused(stub, { context: "ctx-1" }, "roster-context");
+  } finally {
+    remove(stub);
+  }
+});
+
+test("launchFormation with workdir and context against a mur that takes neither is refused on roster-workdir first", async () => {
+  const stub = rosterMur({
+    runHelp: RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT,
+    stdoutLines: [FORMATION_LINE, ENTRY_READY],
+  });
+  try {
+    await assertRosterCapabilityRefused(stub, { workdir: "/w", context: "ctx-1" }, "roster-workdir");
+  } finally {
+    remove(stub);
+  }
+});
+
+test("launchFormation without workdir or context runs no mur run --help", async () => {
+  const stub = rosterMur({
+    runHelp: RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT,
+    stdoutLines: [FORMATION_LINE, ENTRY_READY],
+  });
+  try {
+    const f = await launchAndKill(stub, { task: "t" });
+    assert.equal(f.formationId, FORMATION_ID);
+    assert.deepEqual(stub.calls(), [
+      ["version", "--json"],
+      ["run", "--roster=/nonexistent/demo", "--json", "--task=t"],
+    ]);
+  } finally {
+    remove(stub);
+  }
+});
+
+test("launchFormation launches with workdir and context when mur run --help cannot be read", async () => {
+  const stub = rosterMur({ stdoutLines: [FORMATION_LINE, ENTRY_READY] });
+  try {
+    const f = await launchAndKill(stub, { workdir: "/w", context: "c" });
+    assert.equal(f.formationId, FORMATION_ID);
+    assert.deepEqual(stub.calls().at(-1), ["run", "--roster=/nonexistent/demo", "--json", "--workdir=/w", "--context=c"]);
+  } finally {
+    remove(stub);
+  }
+});
+
+test("launchFormation with MURMUR_ASSERT_CAPABILITIES=roster-workdir,roster-context launches against a mur whose help refuses them, without running run --help", async () => {
+  const previous = process.env.MURMUR_ASSERT_CAPABILITIES;
+  process.env.MURMUR_ASSERT_CAPABILITIES = "roster-workdir,roster-context";
+  const stub = rosterMur({
+    runHelp: RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT,
+    stdoutLines: [FORMATION_LINE, ENTRY_READY],
+  });
+  try {
+    const f = await launchAndKill(stub, { workdir: "/w", context: "c" });
+    assert.equal(f.formationId, FORMATION_ID);
+    assert.ok(
+      !stub.calls().some((argv) => argv.length === 2 && argv[0] === "run" && argv[1] === "--help"),
+      JSON.stringify(stub.calls()),
+    );
+    assert.deepEqual(stub.calls().at(-1), ["run", "--roster=/nonexistent/demo", "--json", "--workdir=/w", "--context=c"]);
+  } finally {
+    if (previous === undefined) delete process.env.MURMUR_ASSERT_CAPABILITIES;
+    else process.env.MURMUR_ASSERT_CAPABILITIES = previous;
+    remove(stub);
+  }
+});
+
+test("launchFormation passes mur's own refusal of a work folder through as a refused FormationLaunchError", async () => {
+  const stub = rosterMur({
+    runHelp: RUN_HELP_ROSTER_TAKES_WORKDIR_AND_CONTEXT,
+    stderrLines: ["error[E-IO-003]: workdir '/nope' does not exist or is not a directory"],
+    exit: 1,
+  });
+  try {
+    const err = await launchRejection("/nonexistent/demo", { workdir: "/nope", murBinary: stub.bin });
+    assert.equal(err.reason, "refused");
+    assert.equal(err.code, "E-IO-003");
+    assert.equal(err.exitCode, 1);
   } finally {
     remove(stub);
   }

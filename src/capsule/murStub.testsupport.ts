@@ -465,3 +465,59 @@ if (args[0] === "version" && args.includes("--json")) {
     },
   };
 }
+
+/** `mur run --help` as a mur whose `--roster` takes `--workdir` and `--context` prints it (murmur abadd570 and later), trimmed. */
+export const RUN_HELP_ROSTER_TAKES_WORKDIR_AND_CONTEXT = `Usage: mur run [OPTIONS]
+
+Options:
+      --manifest <MANIFEST>
+          Path to murmur.yaml [default: ./murmur.yaml]
+      --roster [<PATH>]
+          Launch the formation a roster declares. --task, --json, --verbose, --no-env-file and --containment are passed through. --workdir and --context are passed to the entry member only. --deadline bounds the whole formation: counted from this launcher's start, every member ends at it
+      --deadline <SECONDS>
+          End the session this many seconds after \`mur run\` started, whatever it is doing. With --roster, the formation's one deadline
+      --parent-pid <PID>
+          End the session when the process with this pid ends. Not with --roster
+      --context <ID>
+          Context id for this run's task, making its conversation record reachable by name. Must be a single path segment. Defaults to a fresh id per task. With --roster, the entry member's task runs under it, so an entry member declaring lifecycle.conversation: threaded continues that conversation inside the new formation; every other member starts fresh
+      --resume [<SESSION>]
+          Continue the conversation a previous session ran. Cannot be combined with --context, which names the same thing directly
+      --workdir <WORKDIR>
+          Mount a directory as the capsule's accessible workspace. Session records are kept under ~/.murmur/records/, not inside it. With --roster, the entry member's folder: it works there and records under its records group, while it resolves its artifact, lock and .env from the roster's project. Every other member keeps a directory of its own
+      --json
+          Emit launch info as a single JSON line instead of human-readable output
+      --containment <CLASS>
+          Require at least this containment class (advisory|scoped|sealed). \`mur run\` refuses to launch when the host's kernel cannot provide the resulting class. Overrides \`containment: unconfined\` in ~/.murmur/config.yaml for this run
+      --unconfined
+          Run the capsule on the host as you: its shell commands, plan shell steps and process harness get your HOME, your whole environment, the host filesystem and network. Never spreads: a delegated child or plan capsule step runs contained. With --roster, every member is passed --unconfined
+  -v, --verbose
+          Print extended startup info
+`;
+
+/** The same help as a mur from before murmur abadd570 prints it: `--workdir` and `--context` do not name --roster, while `--deadline` and `--unconfined` already do. */
+export const RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT = `Usage: mur run [OPTIONS]
+
+Options:
+      --manifest <MANIFEST>
+          Path to murmur.yaml [default: ./murmur.yaml]
+      --roster [<PATH>]
+          Launch the formation a roster declares. --task, --json, --verbose, --no-env-file and --containment are passed through. --deadline bounds the whole formation: counted from this launcher's start, every member ends at it
+      --deadline <SECONDS>
+          End the session this many seconds after \`mur run\` started, whatever it is doing. With --roster, the formation's one deadline
+      --parent-pid <PID>
+          End the session when the process with this pid ends. Not with --roster
+      --context <ID>
+          Context id for this run's task, making its conversation record reachable by name. Must be a single path segment. Defaults to a fresh id per task
+      --resume [<SESSION>]
+          Continue the conversation a previous session ran. Cannot be combined with --context, which names the same thing directly
+      --workdir <WORKDIR>
+          Mount a directory as the capsule's accessible workspace. The agent can read and write all files within this directory. Session artifacts (.murmur/) are created inside it. Defaults to a temporary directory if not specified
+      --json
+          Emit launch info as a single JSON line instead of human-readable output
+      --containment <CLASS>
+          Require at least this containment class (advisory|scoped|sealed). \`mur run\` refuses to launch when the host's kernel cannot provide the resulting class. Overrides \`containment: unconfined\` in ~/.murmur/config.yaml for this run
+      --unconfined
+          Run the capsule on the host as you: its shell commands, plan shell steps and process harness get your HOME, your whole environment, the host filesystem and network. Never spreads: a delegated child or plan capsule step runs contained. With --roster, every member is passed --unconfined
+  -v, --verbose
+          Print extended startup info
+`;
