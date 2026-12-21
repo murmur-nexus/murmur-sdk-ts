@@ -247,9 +247,10 @@ test("probeRosterFlagCapabilities reports workdir and context present when each 
   assert.deepEqual(probeRosterFlagCapabilities(bin), { workdir: true, context: true });
 });
 
-test("probeRosterFlagCapabilities reports both absent for a mur whose --workdir and --context entries do not name --roster, though --deadline's and --containment's do", () => {
+test("probeRosterFlagCapabilities reports both absent for a mur whose --workdir and --context entries do not name --roster, though --deadline's and --unconfined's do", () => {
   resetFlagCapabilityCache();
-  assert.ok(RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT.includes("With --roster"));
+  assert.ok(RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT.includes("With --roster, the formation's one deadline"));
+  assert.ok(RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT.includes("With --roster, every member is passed --unconfined"));
   const bin = fakeMurBinary(RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT);
   assert.deepEqual(probeRosterFlagCapabilities(bin), { workdir: false, context: false });
 });

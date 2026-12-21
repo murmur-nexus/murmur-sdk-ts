@@ -487,12 +487,14 @@ Options:
       --json
           Emit launch info as a single JSON line instead of human-readable output
       --containment <CLASS>
-          Require at least this containment class (advisory|scoped|sealed). With --roster, every member is held to it
+          Require at least this containment class (advisory|scoped|sealed). \`mur run\` refuses to launch when the host's kernel cannot provide the resulting class. Overrides \`containment: unconfined\` in ~/.murmur/config.yaml for this run
+      --unconfined
+          Run the capsule on the host as you: its shell commands, plan shell steps and process harness get your HOME, your whole environment, the host filesystem and network. Never spreads: a delegated child or plan capsule step runs contained. With --roster, every member is passed --unconfined
   -v, --verbose
           Print extended startup info
 `;
 
-/** The same help as a mur from before murmur abadd570 prints it: `--workdir` and `--context` do not name --roster, while `--deadline` and `--containment` already do. */
+/** The same help as a mur from before murmur abadd570 prints it: `--workdir` and `--context` do not name --roster, while `--deadline` and `--unconfined` already do. */
 export const RUN_HELP_ROSTER_REFUSES_WORKDIR_AND_CONTEXT = `Usage: mur run [OPTIONS]
 
 Options:
@@ -513,7 +515,9 @@ Options:
       --json
           Emit launch info as a single JSON line instead of human-readable output
       --containment <CLASS>
-          Require at least this containment class (advisory|scoped|sealed). With --roster, every member is held to it
+          Require at least this containment class (advisory|scoped|sealed). \`mur run\` refuses to launch when the host's kernel cannot provide the resulting class. Overrides \`containment: unconfined\` in ~/.murmur/config.yaml for this run
+      --unconfined
+          Run the capsule on the host as you: its shell commands, plan shell steps and process harness get your HOME, your whole environment, the host filesystem and network. Never spreads: a delegated child or plan capsule step runs contained. With --roster, every member is passed --unconfined
   -v, --verbose
           Print extended startup info
 `;

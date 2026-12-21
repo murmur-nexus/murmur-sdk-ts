@@ -149,7 +149,7 @@ function helpEntry(helpText: string, flag: string): string | undefined {
  * `mur run --help`: a flag is present when its own help entry contains `With --roster`
  * (case-sensitive, so `Not with --roster` does not count), and absent when its entry does
  * not, or when the help has no entry for it. Other entries are not read: `--deadline` and
- * `--containment` said `With --roster` before `--roster` took either flag.
+ * `--unconfined` said `With --roster` before `--roster` took either flag.
  *
  * Shares the one cached `mur run --help` run with probeFlagCapabilities. When that run fails
  * or its output does not look like help, both are reported present, as probeFlagCapabilities
