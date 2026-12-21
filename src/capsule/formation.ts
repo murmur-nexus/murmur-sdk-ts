@@ -4,6 +4,7 @@ import { followFile } from "./logFollow.js";
 import { parseJsonLine, spawnLogged } from "./spawnLogged.js";
 import { normalizeUrl } from "./launcher.js";
 import { MurBinaryNotFoundError, resolveMur } from "./murBinary.js";
+import { checkRosterFlagCapability } from "./capabilities.js";
 
 // Launching a formation, and stopping one.
 //
@@ -22,11 +23,39 @@ import { MurBinaryNotFoundError, resolveMur } from "./murBinary.js";
 export type FormationContainment = "advisory" | "scoped" | "sealed";
 
 /**
- * How to launch a formation. `mur run --roster` refuses `--workdir`, `--context`,
- * `--resume` and `--manifest`, so there is no option for any of them: each member's
- * directory and task come from the roster.
+ * How to launch a formation. `workdir` and `context` go to the entry member only; every other
+ * member works in a directory of its own under `~/.murmur/formations/<frm_id>/` and starts
+ * fresh. `mur run --roster` refuses `--resume` and `--manifest`, so there is no option for
+ * either: a second launch continues the entry member's conversation through `context`.
  */
 export interface FormationLaunchOptions {
+  /**
+   * The entry member's work folder, passed as `--workdir=<value>` when it is a non-empty string.
+   * The entry member works in it and records under its records group, `~/.murmur/records/<folder>/`,
+   * so `entry.workdir` and `entry.recordsDir` name it and `listGroupedSessions(workdir)` finds the
+   * entry member's sessions, as for a capsule launched alone with that workdir. It still resolves
+   * its artifact, lock and `.env` from the roster's project, so `resolveReportStore` for the entry
+   * member takes the roster's directory as `projectDir`, not this folder. mur makes a relative
+   * path absolute against this process's cwd, and refuses one that is not an existing directory
+   * with `error[E-IO-003]` (a `refused` FormationLaunchError) before any member starts. Without
+   * it the entry member works in the roster's project directory.
+   *
+   * A mur whose `mur run --roster` does not take `--workdir` is refused with MurCapabilityError
+   * (`roster-workdir`) before anything is spawned.
+   */
+  workdir?: string;
+  /**
+   * The entry member's conversation context id, passed as `--context=<value>` when it is a
+   * non-empty string. It reaches only the `task` task: a task that arrives at the entry member's
+   * door carries its own context id. An entry member whose manifest declares
+   * `lifecycle.conversation: threaded` continues that conversation, so launching again with the
+   * same `workdir` and `context` resumes it. Every other member starts fresh. mur refuses a value
+   * that is not one path segment with `error[E-CAP-011]` before any member starts.
+   *
+   * A mur whose `mur run --roster` does not take `--context` is refused with MurCapabilityError
+   * (`roster-context`) before anything is spawned.
+   */
+  context?: string;
   /** Passed to the entry member as `--task=<value>`. mur copies an existing file path, and otherwise writes the value as the task text. Passed whenever it is not undefined; mur judges it. */
   task?: string;
   /** `--deadline=<seconds>`: the formation's one deadline, counted from the launcher's start, shared by every member. mur judges the value. */
@@ -72,7 +101,9 @@ export interface FormationEntry {
   capsuleName: string;
   /** The readiness line's `version`. */
   capsuleVersion: string;
+  /** The readiness line's `workdir`: the `workdir` option made absolute by mur when it was given, the roster's project directory otherwise. */
   workdir: string;
+  /** The readiness line's `records_dir`: the entry member's session directory under the records group of `workdir`. */
   recordsDir: string;
   /** The readiness line's `auth`: `"bearer"` for an authenticated door, undefined for a public one. */
   auth: string | undefined;
@@ -146,15 +177,19 @@ export class FormationLaunchError extends Error {
 }
 
 /**
- * The argument list for `mur run --roster=<rosterPath> --json`, then `--task=`,
- * `--deadline=` and `--containment=` for each option that is not undefined. Every value
- * uses the `=` form, so a value that starts with a dash stays one argument. Emits nothing
- * for any other key, even one an untyped caller passes. Throws nothing.
+ * The argument list for `mur run --roster=<rosterPath> --json`, then `--workdir=` and
+ * `--context=` for each that is a non-empty string (as a single capsule launch emits them),
+ * then `--task=`, `--deadline=` and `--containment=` for each option that is not undefined.
+ * Every value uses the `=` form, so a value that starts with a dash stays one argument. Emits
+ * nothing for any other key, `resume` and `manifest` included, even one an untyped caller
+ * passes. Throws nothing.
  *
  * For tests, not re-exported from index.ts.
  */
 export function buildRosterRunArgs(rosterPath: string, options: FormationLaunchOptions): string[] {
   const args = ["run", `--roster=${rosterPath}`, "--json"];
+  if (options.workdir) args.push(`--workdir=${options.workdir}`);
+  if (options.context) args.push(`--context=${options.context}`);
   if (options.task !== undefined) args.push(`--task=${options.task}`);
   if (options.deadline !== undefined) args.push(`--deadline=${options.deadline}`);
   if (options.containment !== undefined) args.push(`--containment=${options.containment}`);
@@ -302,12 +337,17 @@ function toLaunchedFormation(
  *
  * Rejects with MurBinaryNotFoundError, or MurCommandNotServedError for a mur whose
  * `commands` map does not serve `run --roster --json` at schema 1, before spawning
- * anything. Rejects with FormationLaunchError carrying mur's stderr when the launcher
+ * anything. Rejects with MurCapabilityError (`roster-workdir` / `roster-context`) for a mur
+ * whose `mur run --roster` does not take a `workdir` or `context` the call sets, also before
+ * spawning anything; `MURMUR_ASSERT_CAPABILITIES` overrides that detection. Rejects with FormationLaunchError carrying mur's stderr when the launcher
  * exits first: `refused` before the formation line, `entry-not-ready` after it. It never
  * rejects on a timer; `deadline` is what bounds a launch.
  *
  * `process.exitCode` is the launcher's exit status: the entry member's exit code (or 128
  * plus its signal), 143 after `mur stop`, or 1 for a refusal.
+ *
+ * With `workdir`, the entry member's sessions are in that folder's records group, not the
+ * project's.
  *
  * The handle carries no door token, and this call runs no `mur token`. When `entry.auth`
  * is set, take the token from the running record: `listRunningFormations()` → the
@@ -326,7 +366,9 @@ export async function launchFormation(
   rosterPath: string,
   options: FormationLaunchOptions = {},
 ): Promise<LaunchedFormation> {
-  const { binary } = resolveMur(options.murBinary, ["mur run --roster --json"]);
+  const { binary, source } = resolveMur(options.murBinary, ["mur run --roster --json"]);
+  if (options.workdir) checkRosterFlagCapability("workdir", binary, source);
+  if (options.context) checkRosterFlagCapability("context", binary, source);
   const args = buildRosterRunArgs(rosterPath, options);
 
   const { child, stderr, stdoutPath, stderrPath } = spawnLogged(binary, args, options.detached ?? false);

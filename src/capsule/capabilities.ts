@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-export type MurCapability = "context" | "resume" | "residue";
+export type MurCapability = "context" | "resume" | "residue" | "roster-workdir" | "roster-context";
 export type MurBinarySource = "passed by the caller" | "$PATH";
 
 /**
@@ -40,7 +40,8 @@ function helpListsFlag(helpText: string, flag: string): boolean {
   return pattern.test(helpText);
 }
 
-const cache = new Map<string, FlagCapabilities>();
+/** `mur run --help`'s stdout per binary; null when it could not be run or does not look like help. */
+const helpCache = new Map<string, string | null>();
 
 /**
  * Floor-level sanity check for whether `helpText` looks like `mur run --help` output at
@@ -55,10 +56,29 @@ function looksLikeHelpOutput(helpText: string): boolean {
 }
 
 /**
- * Probes `mur run --help` once per binary path (the result is cached per binary, since a
- * caller passing `murBinary` can have more than one `mur` in use in a process) to
- * determine whether `--context` and `--resume` are real flags on that build,
- * independent of whatever version it reports.
+ * Runs `mur run --help` once per binary path (execFileSync, utf8, timeout 5000, stdio "pipe"),
+ * caching the answer: the help text, or null when the run failed for any reason (binary
+ * missing, non-zero exit, timeout) or its output does not look like help at all (empty,
+ * truncated, or garbled). The cache is per binary, since a caller passing `murBinary` can
+ * have more than one `mur` in use in a process.
+ */
+function readRunHelp(binary: string): string | null {
+  if (helpCache.has(binary)) return helpCache.get(binary) ?? null;
+  let helpText: string | null;
+  try {
+    helpText = execFileSync(binary, ["run", "--help"], { encoding: "utf8", timeout: 5000, stdio: "pipe" });
+  } catch {
+    helpText = null;
+  }
+  if (helpText !== null && !looksLikeHelpOutput(helpText)) helpText = null;
+  helpCache.set(binary, helpText);
+  return helpText;
+}
+
+/**
+ * Determines from `mur run --help` whether `--context` and `--resume` are real flags on
+ * `binary`'s build, independent of whatever version it reports. The help text is read once
+ * per binary and cached (see readRunHelp).
  *
  * If the probe itself fails for any reason (binary missing, non-zero exit, timeout),
  * that is treated as "unknown," not "absent": both flags are reported present, which
@@ -70,47 +90,101 @@ function looksLikeHelpOutput(helpText: string): boolean {
  * documents the absence of a flag, so it must not be read as "absent" either.
  */
 export function probeFlagCapabilities(binary: string): FlagCapabilities {
-  const cached = cache.get(binary);
-  if (cached !== undefined) return cached;
-
-  let helpText: string;
-  try {
-    helpText = execFileSync(binary, ["run", "--help"], { encoding: "utf8", timeout: 5000, stdio: "pipe" });
-  } catch {
-    const unknown = { context: true, resume: true };
-    cache.set(binary, unknown);
-    return unknown;
-  }
-
-  if (!looksLikeHelpOutput(helpText)) {
-    const unknown = { context: true, resume: true };
-    cache.set(binary, unknown);
-    return unknown;
-  }
-
-  const probed = {
+  const helpText = readRunHelp(binary);
+  if (helpText === null) return { context: true, resume: true };
+  return {
     context: helpListsFlag(helpText, "--context"),
     resume: helpListsFlag(helpText, "--resume"),
   };
-  cache.set(binary, probed);
-  return probed;
 }
 
-/** Clears the process-lifetime probe cache. Test-only — never call this from library code. */
+/** Clears the process-lifetime cache of `mur run --help` text. Test-only — never call this from library code. */
 export function resetFlagCapabilityCache(): void {
-  cache.clear();
+  helpCache.clear();
+}
+
+/** The number of leading whitespace characters of `line`. */
+function indentOf(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+/**
+ * The help entry of `--<flag>`: its header line and every following line up to, not including,
+ * the first non-blank line indented no deeper than the header, joined and with every run of
+ * whitespace collapsed to one space. Undefined when no header names the flag.
+ *
+ * A header is a line of `--<flag>` alone or behind a one-letter short form (`-v, --verbose`),
+ * followed by whitespace, `=`, `,`, `<`, `[` or the line's end. When several lines match, the
+ * least indented one is the header (the first of those on a tie): clap indents descriptions
+ * deeper than headers, so a wrapped description line that starts with `--<flag>` is never it.
+ * Blank lines inside an entry do not end it.
+ */
+function helpEntry(helpText: string, flag: string): string | undefined {
+  const escaped = flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const header = new RegExp(`^(\\s*)(?:-[A-Za-z0-9], )?--${escaped}(?=[\\s=,<\\[]|$)`);
+  const lines = helpText.split(/\r?\n/);
+
+  let start = -1;
+  let startIndent = Infinity;
+  for (let i = 0; i < lines.length; i++) {
+    const match = header.exec(lines[i]);
+    if (match !== null && match[1].length < startIndent) {
+      start = i;
+      startIndent = match[1].length;
+    }
+  }
+  if (start === -1) return undefined;
+
+  const entry = [lines[start]];
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim() !== "" && indentOf(line) <= startIndent) break;
+    entry.push(line);
+  }
+  return entry.join(" ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Whether `binary`'s `mur run --roster` takes `--workdir` and `--context`, read from
+ * `mur run --help`: a flag is present when its own help entry contains `With --roster`
+ * (case-sensitive, so `Not with --roster` does not count), and absent when its entry does
+ * not, or when the help has no entry for it. Other entries are not read: `--deadline` and
+ * `--containment` said `With --roster` before `--roster` took either flag.
+ *
+ * Shares the one cached `mur run --help` run with probeFlagCapabilities. When that run fails
+ * or its output does not look like help, both are reported present, as probeFlagCapabilities
+ * does: the launch goes ahead and a mur that refuses the flag ends it with its own words.
+ */
+export function probeRosterFlagCapabilities(binary: string): { workdir: boolean; context: boolean } {
+  const helpText = readRunHelp(binary);
+  if (helpText === null) return { workdir: true, context: true };
+  const takes = (flag: string): boolean => helpEntry(helpText, flag)?.includes("With --roster") ?? false;
+  return { workdir: takes("workdir"), context: takes("context") };
+}
+
+function capabilityMessage(capability: MurCapability, binary: string, source: MurBinarySource): string {
+  const override = `If this detection is wrong, set ${CAPABILITY_OVERRIDE_ENV_VAR}=${capability} (or ${CAPABILITY_OVERRIDE_ENV_VAR}=all) to override it.`;
+  if (capability === "roster-workdir" || capability === "roster-context") {
+    const flag = capability === "roster-workdir" ? "workdir" : "context";
+    return (
+      `\`mur run --roster\` does not take --${flag} on this mur build: ` +
+      `the --${flag} entry of \`mur run --help\` does not say what it does with --roster ` +
+      `(binary: ${binary}, source: ${source}).\n` +
+      override
+    );
+  }
+  return (
+    `mur run --${capability} is not supported by this mur build: ` +
+    `\`mur run --help\` did not list --${capability} (binary: ${binary}, source: ${source}).\n` +
+    override
+  );
 }
 
 export class MurCapabilityError extends Error {
   readonly capability: MurCapability;
 
   constructor(capability: MurCapability, binary: string, source: MurBinarySource) {
-    super(
-      `mur run --${capability} is not supported by this mur build: ` +
-        `\`mur run --help\` did not list --${capability} (binary: ${binary}, source: ${source}).\n` +
-        `If this detection is wrong, set ${CAPABILITY_OVERRIDE_ENV_VAR}=${capability} ` +
-        `(or ${CAPABILITY_OVERRIDE_ENV_VAR}=all) to override it.`,
-    );
+    super(capabilityMessage(capability, binary, source));
     this.name = "MurCapabilityError";
     this.capability = capability;
   }
@@ -129,6 +203,24 @@ export function checkFlagCapability(
   if (isCapabilityOverridden(capability, env)) return;
   const probe = probeFlagCapabilities(binary);
   if (!probe[capability]) {
+    throw new MurCapabilityError(capability, binary, source);
+  }
+}
+
+/**
+ * Throws MurCapabilityError (`roster-workdir` or `roster-context`) when `binary`'s
+ * `mur run --roster` does not take `--<flag>`, honoring CAPABILITY_OVERRIDE_ENV_VAR first
+ * under the name `roster-<flag>` (or `all`), before any probe runs.
+ */
+export function checkRosterFlagCapability(
+  flag: "workdir" | "context",
+  binary: string,
+  source: MurBinarySource,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const capability: MurCapability = flag === "workdir" ? "roster-workdir" : "roster-context";
+  if (isCapabilityOverridden(capability, env)) return;
+  if (!probeRosterFlagCapabilities(binary)[flag]) {
     throw new MurCapabilityError(capability, binary, source);
   }
 }
