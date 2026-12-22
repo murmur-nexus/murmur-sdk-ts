@@ -55,7 +55,7 @@ function expectedScope(): CapsuleScope {
     enforcement_tier: string;
     routes: Array<{ route: string; present: boolean; under_class: boolean; mechanism: string; note: string | null; artifacts: string[] }>;
     state_stores: Array<{ artifact: string; store: string; host_path: string }>;
-    inference: { model: string | null; effort: string | null; thinking: string | null } | null;
+    inference: { model: string | null; effort: string | null; thinking: string | null; from_roster?: string[] } | null;
   };
   return {
     declaredContainment: doc.declared_containment,
@@ -75,7 +75,12 @@ function expectedScope(): CapsuleScope {
     inference:
       doc.inference === null
         ? null
-        : { model: doc.inference.model, effort: doc.inference.effort, thinking: doc.inference.thinking },
+        : {
+            model: doc.inference.model,
+            effort: doc.inference.effort,
+            thinking: doc.inference.thinking,
+            ...(doc.inference.from_roster === undefined ? {} : { fromRoster: doc.inference.from_roster }),
+          },
   };
 }
 
@@ -120,8 +125,23 @@ test("explainScope refuses a mur that serves run --explain-scope --json at schem
     assert.ok(err instanceof MurCommandNotServedError, String(err));
     assert.equal(err.reason, "other-schema");
     assert.equal(err.command, "mur run --explain-scope --json");
-    assert.equal(err.needed, 3);
+    assert.equal(err.needed, 4);
     assert.equal(err.served, 2);
+    return true;
+  });
+  assert.deepEqual(old.calls(), [["version", "--json"]]);
+});
+
+test("explainScope refuses a mur that serves run --explain-scope --json at schema 3, running only version --json", async () => {
+  const old = stub({ servedCommands: { ...fullCommandsMap(), "run --explain-scope --json": 3 } });
+  old.setScope(MANIFEST, MUR_MAIN_EXPLAIN_SCOPE);
+
+  await assert.rejects(explainScope(MANIFEST, { murBinary: old.bin }), (err: unknown) => {
+    assert.ok(err instanceof MurCommandNotServedError, String(err));
+    assert.equal(err.reason, "other-schema");
+    assert.equal(err.command, "mur run --explain-scope --json");
+    assert.equal(err.needed, 4);
+    assert.equal(err.served, 3);
     return true;
   });
   assert.deepEqual(old.calls(), [["version", "--json"]]);
@@ -255,8 +275,57 @@ test("explainScope returns inference verbatim, gpt-5 / high / enabled, from the 
   mur.setScope(MANIFEST, MUR_MAIN_EXPLAIN_SCOPE);
 
   const scope = await explainScope(MANIFEST);
+  assert.deepEqual(scope.inference, { model: "gpt-5", effort: "high", thinking: "enabled", fromRoster: [] });
+  assert.deepEqual((MUR_MAIN_EXPLAIN_SCOPE.inference as { from_roster: unknown }).from_roster, []);
+});
+
+test("explainScope reads inference.from_roster that a roster member set: model and effort", async () => {
+  const doc = recorded();
+  (doc.inference as Record<string, unknown>).from_roster = ["model", "effort"];
+  mur.setScope(MANIFEST, doc);
+
+  const scope = await explainScope(MANIFEST);
+  assert.deepEqual(scope.inference, { model: "gpt-5", effort: "high", thinking: "enabled", fromRoster: ["model", "effort"] });
+});
+
+test("explainScope leaves fromRoster off when inference has no from_roster", async () => {
+  const doc = recorded();
+  delete (doc.inference as Record<string, unknown>).from_roster;
+  mur.setScope(MANIFEST, doc);
+
+  const scope = await explainScope(MANIFEST);
+  assert.ok(scope.inference);
   assert.deepEqual(scope.inference, { model: "gpt-5", effort: "high", thinking: "enabled" });
-  assert.deepEqual(scope.inference, MUR_MAIN_EXPLAIN_SCOPE.inference);
+  assert.equal("fromRoster" in scope.inference, false);
+});
+
+test("explainScope passes an unknown from_roster key through, in mur's order", async () => {
+  const doc = recorded();
+  (doc.inference as Record<string, unknown>).from_roster = ["thinking", "temperature"];
+  mur.setScope(MANIFEST, doc);
+
+  const scope = await explainScope(MANIFEST);
+  assert.deepEqual(scope.inference?.fromRoster, ["thinking", "temperature"]);
+});
+
+test("explainScope refuses inference.from_roster that is not an array of strings, naming its path", async () => {
+  const wrongValues: unknown[] = [null, "model", { model: true }, ["model", 1]];
+  for (const [i, value] of wrongValues.entries()) {
+    const doc = recorded();
+    (doc.inference as Record<string, unknown>).from_roster = value;
+    const manifestPath = `/m/from-roster-${i}.yaml`;
+    mur.setScope(manifestPath, doc);
+    await rejectsMalformed(explainScope(manifestPath), "inference.from_roster is not an array of strings");
+  }
+});
+
+test("explainScope reads from_roster for an installed capsule as for a manifest", async () => {
+  const doc = recorded();
+  (doc.inference as Record<string, unknown>).from_roster = ["model"];
+  mur.setInstalledScope(LEAD, doc);
+
+  const scope = await explainScope(LEAD);
+  assert.deepEqual(scope.inference?.fromRoster, ["model"]);
 });
 
 test("explainScope passes model: null and an unknown thinking word through", async () => {

@@ -407,8 +407,9 @@ export class MurResumeError extends Error {
  *
  * A mur whose `commands` map does not serve `run --json` or `ps --json` at schema 1 is refused.
  * When the manifest sets `inference.effort` or `inference.thinking`, a mur whose map does not
- * serve `run --explain-scope --json` at schema 3 is refused too: a mur below schema 3 ignores
- * those keys with `W-SEC-019` and runs without them. In both cases the refusal is
+ * serve `run --explain-scope --json` at schema 4, the one schema the SDK reads, is refused too.
+ * A mur below schema 3 ignores those keys with `W-SEC-019` and runs without them. In both cases
+ * the refusal is
  * MurCommandNotServedError, before `mur run` runs. explain-scope is only looked up in the map,
  * never run.
  */
@@ -472,7 +473,8 @@ async function runMurRun(
   const { inferenceDriverArtifact, inferenceModel, inferenceEffort, inferenceThinking } = readInference();
   const commands: MurCommand[] = ["mur run --json", "mur ps --json"];
   // A mur below explain-scope schema 3 ignores effort and thinking with W-SEC-019 and runs
-  // without them, so a manifest that sets either needs a mur that serves 3.
+  // without them, so a manifest that sets either needs a mur that serves explain-scope at the
+  // schema the SDK reads (MUR_COMMAND_SCHEMAS).
   if (inferenceEffort !== undefined || inferenceThinking !== undefined) commands.push("mur run --explain-scope --json");
   const { binary: murBin, source } = resolveMur(options.murBinary, commands);
   if (options.context) checkFlagCapability("context", murBin, source);

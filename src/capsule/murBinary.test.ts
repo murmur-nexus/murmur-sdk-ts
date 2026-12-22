@@ -321,22 +321,46 @@ test("MUR_COMMAND_SCHEMAS gives each command the schema mur main serves", () => 
   for (const command of ALL_COMMANDS) {
     assert.equal(MUR_COMMAND_SCHEMAS[command], MUR_MAIN_COMMANDS[murCommandKey(command)], command);
   }
-  assert.equal(MUR_COMMAND_SCHEMAS["mur run --explain-scope --json"], 3);
+  assert.equal(MUR_COMMAND_SCHEMAS["mur run --explain-scope --json"], 4);
   for (const command of ALL_COMMANDS.filter((c) => c !== "mur run --explain-scope --json")) {
     assert.equal(MUR_COMMAND_SCHEMAS[command], 1, command);
   }
 });
 
-test("a mur serving run --explain-scope --json at schema 2 is refused as other-schema, needing 3", () => {
+test("a mur serving run --explain-scope --json at schema 2 is refused as other-schema, needing 4", () => {
   const s = stub({ servedCommands: { ...fullCommandsMap(), "run --explain-scope --json": 2 } });
   const err = refused(
     () => checkMurCommands(["mur run --explain-scope --json"], s.bin),
     "mur run --explain-scope --json",
     "other-schema",
   );
-  assert.equal(err.needed, 3);
+  assert.equal(err.needed, 4);
   assert.equal(err.served, 2);
-  assert.ok(err.message.includes("at schema 2, and the SDK reads schema 3"), err.message);
+  assert.ok(err.message.includes("at schema 2, and the SDK reads schema 4"), err.message);
+});
+
+test("a mur serving run --explain-scope --json at schema 3 is refused as other-schema, needing 4", () => {
+  const s = stub({ servedCommands: { ...fullCommandsMap(), "run --explain-scope --json": 3 } });
+  const err = refused(
+    () => checkMurCommands(["mur run --explain-scope --json"], s.bin),
+    "mur run --explain-scope --json",
+    "other-schema",
+  );
+  assert.equal(err.needed, 4);
+  assert.equal(err.served, 3);
+  assert.ok(err.message.includes("at schema 3, and the SDK reads schema 4"), err.message);
+});
+
+test("a mur serving run --explain-scope --json at schema 5 is refused as other-schema: the SDK reads 4 only", () => {
+  const s = stub({ servedCommands: { ...fullCommandsMap(), "run --explain-scope --json": 5 } });
+  const err = refused(
+    () => checkMurCommands(["mur run --explain-scope --json"], s.bin),
+    "mur run --explain-scope --json",
+    "other-schema",
+  );
+  assert.equal(err.needed, 4);
+  assert.equal(err.served, 5);
+  assert.ok(err.message.includes("at schema 5, and the SDK reads schema 4"), err.message);
 });
 
 test("mur main's commands map serves every command the SDK reads", () => {

@@ -52,9 +52,16 @@ export interface ScopeInference {
   effort: string | null;
   /** `inference.thinking`: "enabled" or "disabled" in mur 0.16.0-dev; null when unset. Passed through, not checked. */
   thinking: string | null;
+  /**
+   * `inference.from_roster`: the keys among "model", "effort" and "thinking" that a roster
+   * member's `roster.yaml` entry set, in mur's order; [] when no roster set one, as for a manifest
+   * or an installed capsule asked about directly. Passed through, not checked. Absent when mur's
+   * `inference` has no `from_roster`.
+   */
+  fromRoster?: string[];
 }
 
-/** What `mur run --explain-scope --json` (schema 3) says about a manifest or an installed capsule, in the parts the SDK reads. */
+/** What `mur run --explain-scope --json` (schema 4) says about a manifest or an installed capsule, in the parts the SDK reads. */
 export interface CapsuleScope {
   /** mur's `declared_containment`: the strongest class any source asked for. mur 0.9.0: "advisory", "scoped" or "sealed". */
   declaredContainment: string;
@@ -66,7 +73,10 @@ export interface CapsuleScope {
   routes: ScopeRoute[];
   /** Every `state_stores` row, in mur's order. */
   stateStores: StateStore[];
-  /** mur's `inference`: the primary driver choice's model, effort and thinking as the manifest writes them; null for a capsule with no `inference:` block. */
+  /**
+   * mur's `inference`: the primary driver choice's model, effort and thinking as the manifest writes
+   * them, with `fromRoster` when mur sends `from_roster`; null for a capsule with no `inference:` block.
+   */
   inference: ScopeInference | null;
 }
 
@@ -175,7 +185,8 @@ function parseRoutes(binary: string, scope: Record<string, unknown>, stderr: str
 /**
  * `inference` as ScopeInference, or null when mur reports none; throws the malformed
  * MurListingError naming the first key that is wrong. Keys inside `inference` other than
- * `model`, `effort` and `thinking` are ignored.
+ * `model`, `effort`, `thinking` and `from_roster` are ignored. An absent `from_roster` leaves
+ * `fromRoster` off; an array of strings is copied, in mur's order.
  */
 function parseInference(binary: string, scope: Record<string, unknown>, stderr: string): ScopeInference | null {
   const wrong = (what: string) => malformedOutput(binary, EXPLAIN_SCOPE, what, stderr);
@@ -190,13 +201,19 @@ function parseInference(binary: string, scope: Record<string, unknown>, stderr: 
   const model = stringOrNull("model");
   const effort = stringOrNull("effort");
   const thinking = stringOrNull("thinking");
-  return { model, effort, thinking };
+  const { from_roster } = inference;
+  if (from_roster === undefined) return { model, effort, thinking };
+  if (!Array.isArray(from_roster) || !from_roster.every((key: unknown) => typeof key === "string")) {
+    throw wrong("inference.from_roster is not an array of strings");
+  }
+  return { model, effort, thinking, fromRoster: [...from_roster] };
 }
 
 /**
- * What `mur run --explain-scope --json` at schema 3 says about a manifest or an installed capsule,
+ * What `mur run --explain-scope --json` at schema 4 says about a manifest or an installed capsule,
  * in the parts the SDK reads: the declared and achieved containment classes, the enforcement tier,
- * every `routes` row and every `state_stores` row, each in mur's order, and the `inference` block.
+ * every `routes` row and every `state_stores` row, each in mur's order, and the `inference` block,
+ * `from_roster` included when mur sends it.
  * Class, tier and route names and the inference words are passed through unchecked, and keys the
  * SDK does not read are ignored.
  *
@@ -208,7 +225,7 @@ function parseInference(binary: string, scope: Record<string, unknown>, stderr: 
  *
  * Rejects as {@link resolveReportStore} does: a missing manifest is a {@link MurListingError} with
  * code `E-IO-001`, an uninstalled capsule one with code `E-RUN-008`, a mur that does not serve
- * `run --explain-scope --json` at schema 3 a {@link MurCommandNotServedError}, and no mur a
+ * `run --explain-scope --json` at schema 4 a {@link MurCommandNotServedError}, and no mur a
  * {@link MurBinaryNotFoundError}. Output without the parts above, or with one of the wrong type,
  * is a malformed {@link MurListingError} naming the key path (`routes[3].under_class`,
  * `inference.effort`, …). A

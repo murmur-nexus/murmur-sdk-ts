@@ -224,7 +224,7 @@ function isReportTool(artifact: string): boolean {
  * `tool-report` or `*\/tool-report`. Rejects with {@link ReportStoreNotFoundError} when no row
  * or more than one row matches. mur's own refusals pass through unchanged: a missing manifest
  * is a {@link MurListingError} with code `E-IO-001`, an uninstalled capsule one with code
- * `E-RUN-008`, a mur that does not serve the command at schema 3 a
+ * `E-RUN-008`, a mur that does not serve the command at schema 4 a
  * {@link MurCommandNotServedError}, and no mur a {@link MurBinaryNotFoundError}. Only
  * `state_stores` is read: the rest of mur's document is not checked. A `projectDir` with a
  * manifest, or a malformed coordinate, rejects with a TypeError before mur is run.
