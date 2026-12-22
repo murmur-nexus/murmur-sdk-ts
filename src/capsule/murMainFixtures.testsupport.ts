@@ -2,12 +2,12 @@
 // Imported by test files only; nothing in index.ts exports it, and package.json's `files` leaves
 // `*.testsupport.*` out of the published package.
 //
-// Recorded 2026-12-14 with mur 0.16.0-dev, commit a8e3f72fcd493bd0e2625718bd33c32d604cb803
-// (built in a murmur checkout):
+// Recorded 2026-12-22 with mur 0.18.0-dev, commit 95e48e08e53a7cb3f61ce628e256a45c27441d26
+// (the `mur` on $PATH, run from /tmp/scope-fixture-f03d681f):
 //
-//     target/release/mur version --json
-//     target/release/mur run --explain-scope --json --manifest=/tmp/scope-fixture-f03d681f/murmur.yaml
-//     target/release/mur run --explain-scope --json --manifest=/tmp/scope-fixture-f03d681f/no-inference/murmur.yaml
+//     mur version --json
+//     mur run --explain-scope --json --manifest=/tmp/scope-fixture-f03d681f/murmur.yaml
+//     mur run --explain-scope --json --manifest=/tmp/scope-fixture-f03d681f/no-inference/murmur.yaml
 //
 // The manifest behind MUR_MAIN_EXPLAIN_SCOPE, /tmp/scope-fixture-f03d681f/murmur.yaml:
 //
@@ -61,9 +61,11 @@
 // The documents below are mur's output, verbatim. A test that needs a variant copies one with
 // structuredClone and changes the copy.
 
-/** The `commands` map of `mur version --json` from mur 0.16.0-dev, commit a8e3f72fcd493bd0e2625718bd33c32d604cb803, recorded 2026-12-14. */
+/** The `commands` map of `mur version --json` from mur 0.18.0-dev, commit 95e48e08e53a7cb3f61ce628e256a45c27441d26, recorded 2026-12-22. */
 export const MUR_MAIN_COMMANDS: Readonly<Record<string, number>> = {
+  "auth configure --json": 1,
   "auth import": 1,
+  "auth status --json": 1,
   "control show --json": 1,
   "conversation ls --json": 1,
   "conversation show --json": 1,
@@ -71,9 +73,11 @@ export const MUR_MAIN_COMMANDS: Readonly<Record<string, number>> = {
   "doctor --json": 1,
   "eval diff --run --json": 1,
   "eval show --json": 1,
+  "install --json": 1,
+  "list --json": 1,
   "precompile --json": 1,
   "ps --json": 1,
-  "run --explain-scope --json": 3,
+  "run --explain-scope --json": 4,
   "run --json": 1,
   "run --output": 1,
   "run --roster --json": 1,
@@ -186,6 +190,7 @@ export const MUR_MAIN_EXPLAIN_SCOPE: Readonly<Record<string, unknown>> = {
   ],
   "spawn_allow": [],
   "spawn_workdir_snapshot": [],
+  "spawn_dispatch": false,
   "parent_workdir": null,
   "images": {
     "keep": 5,
@@ -196,7 +201,8 @@ export const MUR_MAIN_EXPLAIN_SCOPE: Readonly<Record<string, unknown>> = {
   "inference": {
     "model": "gpt-5",
     "effort": "high",
-    "thinking": "enabled"
+    "thinking": "enabled",
+    "from_roster": []
   },
   "resources": {
     "memory_bytes": {
@@ -292,6 +298,7 @@ export const MUR_MAIN_EXPLAIN_SCOPE: Readonly<Record<string, unknown>> = {
     "/etc/nsswitch.conf"
   ],
   "host_paths": [],
+  "lead_folder": null,
   "exports_files": null,
   "peer_files": null,
   "peer_tasks": false,
@@ -300,7 +307,7 @@ export const MUR_MAIN_EXPLAIN_SCOPE: Readonly<Record<string, unknown>> = {
     {
       "artifact": "murmur/tool-report",
       "store": "scope-fixture",
-      "host_path": "/home/robin/.murmur/state/scope-fixture"
+      "host_path": "/home/agape/.murmur/state/scope-fixture"
     }
   ],
   "configured_artifacts": [],
@@ -318,6 +325,14 @@ export const MUR_MAIN_EXPLAIN_SCOPE: Readonly<Record<string, unknown>> = {
     }
   ],
   "manifest_files": [],
+  "gateway_credentials": [
+    {
+      "artifact": "murmur/driver-openai",
+      "credential": "OPENAI_API_KEY",
+      "required": true,
+      "source": "config"
+    }
+  ],
   "io_max": {
     "declared_bytes_per_sec": 104857600,
     "status": "enforced"
@@ -333,19 +348,19 @@ export const MUR_MAIN_EXPLAIN_SCOPE: Readonly<Record<string, unknown>> = {
     ]
   },
   "runtime_dir": {
-    "path": "/home/robin/.murmur/sessions/<session-id>/runtime",
+    "path": "/home/agape/.murmur/sessions/<session-id>/runtime",
     "read_only_to_commands": true,
     "enforced_by": "landlock",
     "not_protected_because": null
   },
   "records_dir": {
-    "path": "/home/robin/.murmur/records/tmp/scope-fixture-f03d681f/workdir/<session-id>",
+    "path": "/home/agape/.murmur/records/tmp/scope-fixture-f03d681f/workdir/<session-id>",
     "read_only_to_commands": true,
     "enforced_by": "landlock",
     "not_protected_because": null
   },
   "temp_dir": {
-    "path": "/home/robin/.murmur/records/tmp/scope-fixture-f03d681f/workdir/<session-id>/tmp",
+    "path": "/home/agape/.murmur/records/tmp/scope-fixture-f03d681f/workdir/<session-id>/tmp",
     "tmpdir": "/tmp",
     "tmp_mapped": true,
     "mapped_by": "mount-namespace",
@@ -450,6 +465,7 @@ export const MUR_MAIN_EXPLAIN_SCOPE_NO_INFERENCE: Readonly<Record<string, unknow
   ],
   "spawn_allow": [],
   "spawn_workdir_snapshot": [],
+  "spawn_dispatch": false,
   "parent_workdir": null,
   "images": {
     "keep": 5,
@@ -552,6 +568,7 @@ export const MUR_MAIN_EXPLAIN_SCOPE_NO_INFERENCE: Readonly<Record<string, unknow
     "/etc/nsswitch.conf"
   ],
   "host_paths": [],
+  "lead_folder": null,
   "exports_files": null,
   "peer_files": null,
   "peer_tasks": false,
@@ -560,7 +577,7 @@ export const MUR_MAIN_EXPLAIN_SCOPE_NO_INFERENCE: Readonly<Record<string, unknow
     {
       "artifact": "murmur/tool-report",
       "store": "scope-fixture",
-      "host_path": "/home/robin/.murmur/state/scope-fixture"
+      "host_path": "/home/agape/.murmur/state/scope-fixture"
     }
   ],
   "configured_artifacts": [],
@@ -578,6 +595,7 @@ export const MUR_MAIN_EXPLAIN_SCOPE_NO_INFERENCE: Readonly<Record<string, unknow
     }
   ],
   "manifest_files": [],
+  "gateway_credentials": [],
   "io_max": {
     "declared_bytes_per_sec": 104857600,
     "status": "enforced"
@@ -593,19 +611,19 @@ export const MUR_MAIN_EXPLAIN_SCOPE_NO_INFERENCE: Readonly<Record<string, unknow
     ]
   },
   "runtime_dir": {
-    "path": "/home/robin/.murmur/sessions/<session-id>/runtime",
+    "path": "/home/agape/.murmur/sessions/<session-id>/runtime",
     "read_only_to_commands": true,
     "enforced_by": "landlock",
     "not_protected_because": null
   },
   "records_dir": {
-    "path": "/home/robin/.murmur/records/tmp/scope-fixture-f03d681f/no-inference/workdir/<session-id>",
+    "path": "/home/agape/.murmur/records/tmp/scope-fixture-f03d681f/no-inference/workdir/<session-id>",
     "read_only_to_commands": true,
     "enforced_by": "landlock",
     "not_protected_because": null
   },
   "temp_dir": {
-    "path": "/home/robin/.murmur/records/tmp/scope-fixture-f03d681f/no-inference/workdir/<session-id>/tmp",
+    "path": "/home/agape/.murmur/records/tmp/scope-fixture-f03d681f/no-inference/workdir/<session-id>/tmp",
     "tmpdir": "/tmp",
     "tmp_mapped": true,
     "mapped_by": "mount-namespace",

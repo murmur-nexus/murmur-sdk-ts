@@ -214,6 +214,11 @@ function _readsScopeInference(scope: CapsuleScope, other: ScopeInference | null)
   const inference: CapsuleScope["inference"] = other;
   return inference ?? scope.inference;
 }
+// ScopeInference.fromRoster is optional: a literal without it compiles, and reading it gives string[] | undefined.
+const _inferenceWithoutRoster: ScopeInference = { model: null, effort: null, thinking: null };
+function _readsFromRoster(inference: ScopeInference): string[] | undefined {
+  return inference.fromRoster;
+}
 function _readsHandleEffort(handle: sdk.CapsuleHandle, other: string | undefined): string | undefined {
   const effort: sdk.CapsuleHandle["inferenceEffort"] = other;
   const thinking: sdk.CapsuleHandle["inferenceThinking"] = other;
@@ -233,6 +238,8 @@ void _acceptsScopeRoute;
 void _acceptsStateStore;
 void _acceptsScopeInference;
 void _readsScopeInference;
+void _inferenceWithoutRoster;
+void _readsFromRoster;
 void _readsHandleEffort;
 void _acceptsExplainScopeOptions;
 void _acceptsExplainInstalledScopeOptions;

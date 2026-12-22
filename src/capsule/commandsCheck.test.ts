@@ -283,7 +283,7 @@ const ROWS: Row[] = [
       const scope = value as Awaited<ReturnType<typeof explainScope>>;
       assert.equal(scope.routes.length, (MUR_MAIN_EXPLAIN_SCOPE.routes as unknown[]).length);
       assert.equal(scope.stateStores[0].stateDir, stateDir());
-      assert.deepEqual(scope.inference, MUR_MAIN_EXPLAIN_SCOPE.inference);
+      assert.deepEqual(scope.inference, { model: "gpt-5", effort: "high", thinking: "enabled", fromRoster: [] });
     },
   },
 ];

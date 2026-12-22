@@ -32,7 +32,7 @@ export const MUR_COMMAND_SCHEMAS: Readonly<Record<MurCommand, number>> = {
   "mur trace list --json": 1,
   "mur trace rm --json": 1,
   "mur conversation show --json": 1,
-  "mur run --explain-scope --json": 3,
+  "mur run --explain-scope --json": 4,
 };
 
 /** `command`'s key in `mur version --json`'s `commands` map: the command without `mur `. */

@@ -231,7 +231,7 @@ test("a launch whose manifest sets effort is refused by a mur serving explain-sc
     spawnCapsule(manifest(inferenceManifest(...PRIMARY, "effort: high")), { murBinary: s.bin }),
     "other-schema",
   );
-  assert.equal(err.needed, 3);
+  assert.equal(err.needed, 4);
   assert.equal(err.served, 2);
   assert.deepEqual(s.calls(), [["version", "--json"]]);
 });
@@ -245,7 +245,7 @@ test("a launch whose manifest sets only thinking is refused the same way", async
     spawnCapsule(manifest(inferenceManifest(...PRIMARY, "thinking: enabled")), { murBinary: s.bin }),
     "other-schema",
   );
-  assert.equal(err.needed, 3);
+  assert.equal(err.needed, 4);
   assert.equal(err.served, 2);
   assert.deepEqual(s.calls(), [["version", "--json"]]);
 });
@@ -266,7 +266,37 @@ test("a launch whose manifest sets neither launches on a mur serving explain-sco
   }
 });
 
-test("a launch whose manifest sets effort, on a mur serving explain-scope at 3, never runs explain-scope", async () => {
+test("a launch whose manifest sets effort is refused by a mur serving explain-scope at 3, before mur run", async () => {
+  const s = stub({
+    run: { sessionId: "ses_three" },
+    servedCommands: { ...fullCommandsMap(), "run --explain-scope --json": 3 },
+  });
+  const err = await refusedForExplainScope(
+    spawnCapsule(manifest(inferenceManifest(...PRIMARY, "effort: high")), { murBinary: s.bin }),
+    "other-schema",
+  );
+  assert.equal(err.needed, 4);
+  assert.equal(err.served, 3);
+  assert.deepEqual(s.calls(), [["version", "--json"]]);
+});
+
+test("a launch whose manifest sets neither launches on a mur serving explain-scope at 3", async () => {
+  const s = stub({
+    run: { sessionId: "ses_plain3" },
+    servedCommands: { ...fullCommandsMap(), "run --explain-scope --json": 3 },
+  });
+  const result: LaunchResult = await spawnCapsule(manifest(inferenceManifest(...PRIMARY)), { murBinary: s.bin });
+  try {
+    assert.equal(result.sessionId, "ses_plain3");
+    assert.equal(result.inferenceEffort, undefined);
+    assert.equal(result.inferenceThinking, undefined);
+    assert.equal(result.inferenceModel, "gpt-5");
+  } finally {
+    result.process.kill("SIGKILL");
+  }
+});
+
+test("a launch whose manifest sets effort, on a mur serving explain-scope at 4, never runs explain-scope", async () => {
   const s = stub({ run: { sessionId: "ses_new" } });
   const result = await spawnCapsule(manifest(inferenceManifest(...PRIMARY, "effort: high")), { murBinary: s.bin });
   try {

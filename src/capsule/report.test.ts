@@ -654,7 +654,7 @@ function schemaTwoMur(): MurStub {
   return stub({ servedCommands: { ...fullCommandsMap(), "run --explain-scope --json": 2 } });
 }
 
-test("resolveReportStore yields the report location from mur main's recorded schema-3 document", async () => {
+test("resolveReportStore yields the report location from mur main's recorded schema-4 document", async () => {
   const manifest = "/capsules/scope-fixture/murmur.yaml";
   mur.setScope(manifest, MUR_MAIN_EXPLAIN_SCOPE);
   const { artifact, store: storeName, host_path } = recordedReportRow();
@@ -670,8 +670,23 @@ test("resolveReportStore refuses a mur serving run --explain-scope --json at sch
     assert.ok(err instanceof MurCommandNotServedError, String(err));
     assert.equal(err.reason, "other-schema");
     assert.equal(err.command, "mur run --explain-scope --json");
-    assert.equal(err.needed, 3);
+    assert.equal(err.needed, 4);
     assert.equal(err.served, 2);
+    return true;
+  });
+  assert.deepEqual(old.calls(), [["version", "--json"]]);
+});
+
+test("resolveReportStore refuses a mur serving run --explain-scope --json at schema 3 as other-schema, needing 4", async () => {
+  const old = stub({ servedCommands: { ...fullCommandsMap(), "run --explain-scope --json": 3 } });
+  old.setScope("/m/murmur.yaml", MUR_MAIN_EXPLAIN_SCOPE);
+
+  await assert.rejects(resolveReportStore("/m/murmur.yaml", { murBinary: old.bin }), (err: unknown) => {
+    assert.ok(err instanceof MurCommandNotServedError, String(err));
+    assert.equal(err.reason, "other-schema");
+    assert.equal(err.command, "mur run --explain-scope --json");
+    assert.equal(err.needed, 4);
+    assert.equal(err.served, 3);
     return true;
   });
   assert.deepEqual(old.calls(), [["version", "--json"]]);
@@ -686,7 +701,7 @@ test("readCapsuleReport's manifest form refuses a schema-2 mur as other-schema b
   await assert.rejects(readCapsuleReport({ manifestPath: "/m/murmur.yaml", murBinary: old.bin }, SESSION), (err: unknown) => {
     assert.ok(err instanceof MurCommandNotServedError, String(err));
     assert.equal(err.reason, "other-schema");
-    assert.equal(err.needed, 3);
+    assert.equal(err.needed, 4);
     assert.equal(err.served, 2);
     return true;
   });

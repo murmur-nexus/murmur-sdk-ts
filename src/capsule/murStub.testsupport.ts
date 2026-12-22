@@ -1,7 +1,7 @@
 // A stand-in `mur` for tests, answering `version --json` (its `commands` map included),
 // `--version`, `trace list --json`, `ps --json` (its `formations` included, through
 // `setRunningFormations`), `token`, `conversation show --json`, `trace rm --json`,
-// `run --explain-scope --json` (a schema-3 document: the recorded mur main scope with its
+// `run --explain-scope --json` (a schema-4 document: the recorded mur main scope with its
 // `state_stores` replaced, through `setStateStores`, or any document, through `setScope`),
 // `run --explain-scope --json --capsule …` (the same, through `setInstalledStateStores` and
 // `setInstalledScope`) and
@@ -92,7 +92,7 @@ export interface MurStub {
   setConversation(contextId: string, shown: object): void;
   /**
    * What `run --explain-scope --json --manifest=<manifestPath>` prints: the recorded mur main scope
-   * document (`MUR_MAIN_EXPLAIN_SCOPE`, schema 3) with its `state_stores` replaced by `stateStores`
+   * document (`MUR_MAIN_EXPLAIN_SCOPE`, schema 4) with its `state_stores` replaced by `stateStores`
    * (rows as mur prints them, snake_case). For a manifest never set, mur's E-IO-001 refusal.
    */
   setStateStores(manifestPath: string, stateStores: object[]): void;
