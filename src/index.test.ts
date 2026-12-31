@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as sdk from "./index.js";
 import type {
   TaskThinkingOutputEvent,
+  TaskPromptEvent,
   TaskUnknownEvent,
   MurCapability,
   SessionCatalogOptions,
@@ -55,8 +56,10 @@ void _acceptsMurCapability;
 // consumer's own signatures. Never invoked; type-checking these declarations
 // is the assertion.
 function _acceptsTaskThinkingOutputEvent(_event: TaskThinkingOutputEvent): void {}
+function _acceptsTaskPromptEvent(_event: TaskPromptEvent): void {}
 function _acceptsTaskUnknownEvent(_event: TaskUnknownEvent): void {}
 void _acceptsTaskThinkingOutputEvent;
+void _acceptsTaskPromptEvent;
 void _acceptsTaskUnknownEvent;
 
 // Compile-time-only proof that SessionCatalogOptions is nameable from a consumer's own

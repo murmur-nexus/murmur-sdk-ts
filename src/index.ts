@@ -13,6 +13,7 @@ export type {
   TaskStatusUpdateEvent,
   TaskArtifactUpdateEvent,
   TaskMessageEvent,
+  TaskPromptEvent,
   TaskTextOutputEvent,
   TaskThinkingOutputEvent,
   TaskToolCallStartedEvent,

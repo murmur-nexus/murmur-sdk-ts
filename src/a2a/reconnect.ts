@@ -40,6 +40,7 @@ function eventCursorId(event: A2AEvent): string | undefined {
     case "TaskStatusUpdateEvent":
     case "TaskArtifactUpdateEvent":
     case "TaskMessageEvent":
+    case "TaskPromptEvent":
     case "TaskTextOutputEvent":
     case "TaskThinkingOutputEvent":
     case "TaskToolCallStartedEvent":
