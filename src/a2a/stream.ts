@@ -26,7 +26,7 @@ import { stripUntrustedFence } from "../capsule/fence.js";
 // `StreamResponse` with exactly one member: `task`, `statusUpdate`,
 // `artifactUpdate` or `message`. A connection that activates the stream
 // extension (`A2A-Extensions: STREAM_EXTENSION_URI`) also receives murmur frames
-// — text, thinking, tool calls, tool results, quota and suggested prompts —
+// — task prompts, text, thinking, tool calls, tool results, quota and suggested prompts —
 // under `metadata[STREAM_EXTENSION_URI]` of a `statusUpdate` (task-bound frames)
 // or a `message` (task-less frames), each named by its `frame` key.
 
@@ -91,6 +91,10 @@ function quotaWindow(value: unknown): QuotaWindow | undefined {
   return window;
 }
 
+function isNullOrNonEmptyString(value: unknown): value is string | null {
+  return value === null || isNonEmptyString(value);
+}
+
 /** A statusUpdate's status: mapTaskStatus for the state, the prompt from status.message. */
 function streamStatus(status: unknown): TaskStatus {
   const s = (isObject(status) ? status : {}) as NonNullable<A2aTask["status"]>;
@@ -110,10 +114,37 @@ function eventOf(event: A2AEvent): Decoded {
   return { kind: "event", event, opening: false };
 }
 
-/** Decodes one murmur frame: `meta` is the object under `metadata[STREAM_EXTENSION_URI]`. */
-function decodeFrame(fields: SSEFrame, data: unknown, meta: Record<string, unknown>, taskId: string): Decoded {
+/**
+ * Decodes one murmur frame: `meta` is the object under `metadata[STREAM_EXTENSION_URI]`, and
+ * `taskId` and `contextId` are its carrier's, `""` when the carrier names none.
+ */
+function decodeFrame(
+  fields: SSEFrame,
+  data: unknown,
+  meta: Record<string, unknown>,
+  taskId: string,
+  contextId: string,
+): Decoded {
   const frame = meta.frame as string;
   switch (frame) {
+    case "task-prompt": {
+      const { kind, text, images, origin, caller, callerName } = meta;
+      if (
+        taskId === "" ||
+        contextId === "" ||
+        !isNonEmptyString(kind) ||
+        typeof text !== "string" ||
+        typeof images !== "number" ||
+        !Number.isInteger(images) ||
+        images < 0 ||
+        !isNonEmptyString(origin) ||
+        !isNullOrNonEmptyString(caller) ||
+        !isNullOrNonEmptyString(callerName)
+      ) {
+        return unknownEvent(fields, frame, data);
+      }
+      return eventOf({ type: "TaskPromptEvent", taskId, contextId, kind, text, images, origin, caller, callerName, id: fields.id });
+    }
     case "text":
     case "thinking":
       return eventOf({
@@ -197,7 +228,9 @@ function decode(fields: SSEFrame, method: string): Decoded {
   const carrier = isObject(result.statusUpdate) ? result.statusUpdate : isObject(result.message) ? result.message : undefined;
   const meta = isObject(carrier?.metadata) ? carrier.metadata[STREAM_EXTENSION_URI] : undefined;
   if (isObject(meta) && typeof meta.frame === "string") {
-    return decodeFrame(fields, data, meta, typeof carrier?.taskId === "string" ? carrier.taskId : "");
+    const taskId = typeof carrier?.taskId === "string" ? carrier.taskId : "";
+    const contextId = typeof carrier?.contextId === "string" ? carrier.contextId : "";
+    return decodeFrame(fields, data, meta, taskId, contextId);
   }
 
   if (isObject(result.task)) {

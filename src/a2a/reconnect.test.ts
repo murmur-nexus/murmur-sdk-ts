@@ -257,6 +257,19 @@ test("a reconnect resumes from the id of a quota frame", async () => {
   assert.deepEqual(await headersAfter([sse(statusUpdate("t1", WORKING), 5), QUOTA]), ["0", "7"]);
 });
 
+test("watchSessionReconnecting yields a task-prompt frame and resumes from its id", async () => {
+  const payload = { kind: "task", text: "Summarise README.md", images: 0, origin: "event", caller: "public", callerName: null };
+  const prompt = sse(frame("t1", { frame: "task-prompt", ...payload }), 9);
+  assert.deepEqual(await headersAfter([sse(statusUpdate("t1", WORKING), 5), prompt]), ["0", "9"]);
+
+  const fakeFetch = (async () => fakeResponse([prompt, CLOSED]) as unknown as Response) as unknown as typeof fetch;
+  const events: ReconnectEvent[] = [];
+  for await (const event of watchSessionReconnecting("http://localhost:9999", { fetch: fakeFetch, reconnectDelayMs: 0 })) {
+    events.push(event);
+  }
+  assert.deepEqual(events[0], { type: "TaskPromptEvent", taskId: "t1", contextId: "ctx_1", ...payload, id: "9" });
+});
+
 test("each connection posts murmur.WatchSession with A2A-Version and A2A-Extensions", async () => {
   let calls = 0;
   const seen: Array<{ method: string; headers: Headers }> = [];

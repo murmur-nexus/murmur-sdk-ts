@@ -13,6 +13,7 @@ import type {
   A2AEvent,
   TaskArtifactUpdateEvent,
   TaskMessageEvent,
+  TaskPromptEvent,
   TaskQuotaEvent,
   TaskStatusUpdateEvent,
   TaskTextOutputEvent,
@@ -1544,7 +1545,7 @@ test("quota and suggested-prompt frames decode on watchSession", async () => {
   );
 });
 
-test("an http capsule stream without quota or suggested-prompt frames decodes as before", async () => {
+test("an http capsule stream without task-prompt, quota or suggested-prompt frames decodes as before", async () => {
   const events = await collect([
     sse(task("task_1", SUBMITTED), 1) +
       sse(statusUpdate("task_1", WORKING, "inference turn 1"), 2) +
@@ -1568,9 +1569,125 @@ test("an http capsule stream without quota or suggested-prompt frames decodes as
     ],
   );
   assert.deepEqual((events[events.length - 1] as TaskStatusUpdateEvent).status, { state: "completed", response: "All done." });
-  for (const kind of ["TaskQuotaEvent", "TaskSuggestedPromptEvent", "TaskUnknownEvent"]) {
+  for (const kind of ["TaskQuotaEvent", "TaskSuggestedPromptEvent", "TaskUnknownEvent", "TaskPromptEvent"]) {
     assert.ok(!events.some((e) => e.type === kind), `no ${kind} expected`);
   }
+});
+
+// ── task-prompt ───────────────────────────────────────────────────────────────
+
+// Two events exactly as `mur` wrote them on murmur.WatchSession, captured from a running capsule.
+const CAPTURED_PROMPT = String.raw`id: 1
+data: {"jsonrpc":"2.0","id":1,"result":{"statusUpdate":{"taskId":"tsk_01a2c9c59dba7220b93199dd8d18bfe3","contextId":"ctx_01a2c9c59dba7220b93199ef1c32fb81","status":{"state":"TASK_STATE_SUBMITTED","timestamp":"2026-12-31T01:45:01.114Z"},"metadata":{"https://docs.murmur.nexus/reference/streaming-protocol/#murmur-stream-v1":{"frame":"task-prompt","kind":"task","text":"Summarise README.md\nin two lines","images":0,"origin":"event","caller":"public","callerName":null}}}}}
+
+`;
+const CAPTURED_ANSWER = String.raw`id: 14
+data: {"jsonrpc":"2.0","id":1,"result":{"statusUpdate":{"taskId":"tsk_01a2c9c59ebb79519aecf25162232f1e","contextId":"ctx_01a2c9c59ebb79519aecf2683c8ab8bb","status":{"state":"TASK_STATE_WORKING","timestamp":"2026-12-31T01:45:01.484Z"},"metadata":{"https://docs.murmur.nexus/reference/streaming-protocol/#murmur-stream-v1":{"frame":"task-prompt","kind":"answer","text":"main","images":0,"origin":"event","caller":"public","callerName":null}}}}}
+
+`;
+
+const PROMPT_PAYLOAD = {
+  frame: "task-prompt",
+  kind: "task",
+  text: "Summarise README.md",
+  images: 0,
+  origin: "event",
+  caller: "public",
+  callerName: null,
+};
+
+test("the task-prompt frames mur writes yield TaskPromptEvents on watchSession", async () => {
+  const events = await collectWatch([CAPTURED_PROMPT, CAPTURED_ANSWER, sse(sessionFrame({ frame: "capsule-closed" }))]);
+  assert.deepEqual(events, [
+    {
+      type: "TaskPromptEvent",
+      taskId: "tsk_01a2c9c59dba7220b93199dd8d18bfe3",
+      contextId: "ctx_01a2c9c59dba7220b93199ef1c32fb81",
+      kind: "task",
+      text: "Summarise README.md\nin two lines",
+      images: 0,
+      origin: "event",
+      caller: "public",
+      callerName: null,
+      id: "1",
+    },
+    {
+      type: "TaskPromptEvent",
+      taskId: "tsk_01a2c9c59ebb79519aecf25162232f1e",
+      contextId: "ctx_01a2c9c59ebb79519aecf2683c8ab8bb",
+      kind: "answer",
+      text: "main",
+      images: 0,
+      origin: "event",
+      caller: "public",
+      callerName: null,
+      id: "14",
+    },
+    { type: "CapsuleClosedEvent" },
+  ]);
+});
+
+test("a task-prompt frame's sender, image count and new vocabulary pass through as sent", async () => {
+  const cases = [
+    { kind: "task", text: "", images: 2, origin: "user", caller: null, callerName: null },
+    { kind: "answer", text: "main", images: 0, origin: "event", caller: "credential", callerName: "alice" },
+    { kind: "task", text: "go", images: 0, origin: "peer", caller: "member", callerName: "planner" },
+    { kind: "later-kind", text: "x", images: 0, origin: "later-origin", caller: "later-caller", callerName: null },
+  ];
+  for (const payload of cases) {
+    const event = decodeOne(sse(frame("task_1", { frame: "task-prompt", ...payload }), 3));
+    assert.deepEqual(event, { type: "TaskPromptEvent", taskId: "task_1", contextId: "ctx_1", ...payload, id: "3" });
+  }
+});
+
+test("a task-prompt's text is not unfenced or cleaned", async () => {
+  const text = "<untrusted-content source=tool:bash>\nhi\n</untrusted-content>\n\u001b[2J\u0007";
+  const event = decodeOne(sse(frame("task_1", { ...PROMPT_PAYLOAD, text }), 3)) as TaskPromptEvent;
+  assert.equal(event.type, "TaskPromptEvent");
+  assert.equal(event.text, text);
+});
+
+test("a task-prompt frame with a missing or wrong-typed key is a TaskUnknownEvent", async () => {
+  const bad: Record<string, unknown[]> = {
+    kind: ["", 1, null],
+    text: [7, null, ["hi"]],
+    images: [-1, 1.5, "2", null],
+    origin: ["", 1, null],
+    caller: ["", 1, {}],
+    callerName: ["", 1, {}],
+  };
+  for (const [key, values] of Object.entries(bad)) {
+    for (const value of values) await assertMalformed({ ...PROMPT_PAYLOAD, [key]: value });
+    const without: Record<string, unknown> = { ...PROMPT_PAYLOAD };
+    delete without[key];
+    await assertMalformed(without);
+  }
+});
+
+test("a task-prompt frame whose carrier names no task or no context is a TaskUnknownEvent", () => {
+  const carrier = { status: { state: SUBMITTED }, metadata: { [URI]: PROMPT_PAYLOAD } };
+  for (const result of [
+    { statusUpdate: { ...carrier, contextId: "ctx_1" } },
+    { statusUpdate: { ...carrier, taskId: "task_1" } },
+    sessionFrame(PROMPT_PAYLOAD),
+  ]) {
+    const event = decodeOne(sse(result, 3)) as TaskUnknownEvent;
+    assert.equal(event.type, "TaskUnknownEvent");
+    assert.equal(event.eventName, "task-prompt");
+  }
+});
+
+test("a task-prompt frame on streamTask yields its event alone and does not end the stream", async () => {
+  const events = await collect([
+    sse(task("task_1", SUBMITTED)) +
+      sse(frame("task_1", PROMPT_PAYLOAD), 1) +
+      sse(statusUpdate("task_1", WORKING, "inference turn 1"), 2) +
+      sse(statusUpdate("task_1", COMPLETED), 3),
+  ]);
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["TaskStatusUpdateEvent", "TaskPromptEvent", "TaskStatusUpdateEvent", "TaskStatusUpdateEvent"],
+  );
 });
 
 test("a statusUpdate's reopen annotation sets reopen on the event", async () => {

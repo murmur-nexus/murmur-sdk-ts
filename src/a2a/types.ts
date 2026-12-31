@@ -206,6 +206,38 @@ export type TaskToolCallProgressEvent = {
   id?: string;
 };
 
+/**
+ * A message the capsule accepted: the one that started a task, or the reply to a task waiting for
+ * input, whichever client sent it. Its `id` is lower than that of any event the task writes because
+ * of the message, and a queued task's prompt arrives while another task runs, so attribute it by
+ * `taskId`, not by position. `streamTask` and `subscribeToTask` yield their own task's only. A task
+ * the runtime starts for itself has none. No `mur` up to v0.18.0 sends it.
+ */
+export type TaskPromptEvent = {
+  type: "TaskPromptEvent";
+  taskId: TaskId;
+  /** The conversation the task runs under. */
+  contextId: string;
+  /** `task` for the message that started the task, `answer` for a reply to a request for input; kept as a string so a new kind needs no SDK release. */
+  kind: string;
+  /**
+   * What the sender sent, exactly as the capsule reports it: known credential values are replaced by
+   * `[redacted]`, and the runtime adds no untrusted-content fence. `""` when the message held no text.
+   * It is a client's text and can hold control characters: escape it before printing it to a terminal.
+   */
+  text: string;
+  /** How many images the message carried. Their bytes are not in the stream. */
+  images: number;
+  /** `event` for a client's message, `peer` for another capsule's, `user` for the launch's own task; kept as a string so a new origin needs no SDK release. */
+  origin: string;
+  /** Who the door let the message in as: `public`, `operator`, `credential` or `member` today. `null` for the launch's own task, which does not cross the door. */
+  caller: string | null;
+  /** The credential's name when `caller` is `credential`, the member's roster name when it is `member`, otherwise `null`. */
+  callerName: string | null;
+  /** The frame's SSE `id:` line, when present — same meaning as on `TaskThinkingOutputEvent`. */
+  id?: string;
+};
+
 /** One subscription window in a `quota` frame. A key the harness did not report is absent. */
 export type QuotaWindow = {
   /** The window's name, such as `five-hour` or `seven-day`, exactly as sent. */
@@ -323,6 +355,7 @@ export type A2AEvent =
   | TaskStatusUpdateEvent
   | TaskArtifactUpdateEvent
   | TaskMessageEvent
+  | TaskPromptEvent
   | TaskTextOutputEvent
   | TaskThinkingOutputEvent
   | TaskToolCallStartedEvent

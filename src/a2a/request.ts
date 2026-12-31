@@ -88,5 +88,5 @@ export const A2A_VERSION_HEADER = "A2A-Version";
 export const A2A_PROTOCOL_VERSION = "1.0";
 /** The A2A header that names the extensions a request activates. */
 export const A2A_EXTENSIONS_HEADER = "A2A-Extensions";
-/** Murmur's stream extension: an activated stream also carries murmur frames (text, thinking, tool calls, tool results, quota and suggested prompts) under this key in `metadata`. */
+/** Murmur's stream extension: an activated stream also carries murmur frames (task prompts, text, thinking, tool calls, tool results, quota and suggested prompts) under this key in `metadata`. */
 export const STREAM_EXTENSION_URI = "https://docs.murmur.nexus/reference/streaming-protocol/#murmur-stream-v1";
